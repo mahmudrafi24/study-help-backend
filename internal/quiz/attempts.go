@@ -1,18 +1,12 @@
-
-package main
+package quiz
 
 import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-)
 
-func missing(err error, p problem) error {
-	if err == sql.ErrNoRows {
-		return p
-	}
-	return err
-}
+	"github.com/mahmudrafi24/study-help-backend/internal/platform"
+)
 
 type attempt struct {
 	id, examID, started, deadline int64
@@ -51,7 +45,7 @@ func (t *attempt) finish(tx *sql.Tx, now int64) error {
 	return err
 }
 
-func (t attempt) info() object {
+func (t attempt) info() platform.Object {
 	s := t.exam.summary()
 	answered := 0
 	for _, v := range t.answers {
@@ -69,29 +63,29 @@ func (t attempt) info() object {
 	return s
 }
 
-func (t attempt) details(now int64) object {
+func (t attempt) details(now int64) platform.Object {
 	s := t.info()
 	s["serverTime"] = now
 	s["answers"] = t.answers
 	if t.finished != nil {
 		s["questions"] = t.exam.Questions
 	} else {
-		questions := []object{}
+		questions := []platform.Object{}
 		for _, q := range t.exam.Questions {
-			questions = append(questions, object{"prompt": q.Prompt, "choices": q.Choices})
+			questions = append(questions, platform.Object{"prompt": q.Prompt, "choices": q.Choices})
 		}
 		s["questions"] = questions
 	}
 	return s
 }
 
-func (a *app) history(r *http.Request, u user) (any, error) {
-	tx, err := a.db.BeginTx(r.Context(), nil)
+func (a *Service) History(r *http.Request, u platform.Principal) (any, error) {
+	tx, err := a.DB.BeginTx(r.Context(), nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	now := a.now()
+	now := a.Now()
 	query := selectAttempt
 	var args []any
 	if u.Role == "student" {
@@ -103,7 +97,7 @@ func (a *app) history(r *http.Request, u user) (any, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	list := []object{}
+	list := []platform.Object{}
 	for rows.Next() {
 		var t attempt
 		if err = t.scan(rows); err != nil {
@@ -140,10 +134,10 @@ func start(tx *sql.Tx, id, uid, now int64) (attempt, error) {
 	} else if err != sql.ErrNoRows {
 		return t, err
 	}
-	unavailable := problem{404, "Exam unavailable"}
+	unavailable := platform.Error(404, "Exam unavailable")
 	var content string
 	if err = tx.QueryRow("SELECT content FROM exams WHERE id=?", id).Scan(&content); err != nil {
-		return t, missing(err, unavailable)
+		return t, platform.Missing(err, unavailable)
 	}
 	t = attempt{started: now, examID: id}
 	if err = json.Unmarshal([]byte(content), &t.exam); err != nil {
@@ -163,8 +157,8 @@ func start(tx *sql.Tx, id, uid, now int64) (attempt, error) {
 	return t, err
 }
 
-func (a *app) attempt(r *http.Request, u user) (any, error) {
-	id, err := positive(r.PathValue("id"))
+func (a *Service) Attempt(r *http.Request, u platform.Principal) (any, error) {
+	id, err := platform.Positive(r.PathValue("id"))
 	if err != nil {
 		return nil, err
 	}
@@ -173,22 +167,22 @@ func (a *app) attempt(r *http.Request, u user) (any, error) {
 		Submit  *bool
 	}
 	if r.Method == "PUT" {
-		if decode(r, &d) != nil || d.Submit == nil || len(d.Answers) < 1 || len(d.Answers) > 100 {
-			return nil, invalid
+		if platform.Decode(r, &d) != nil || d.Submit == nil || len(d.Answers) < 1 || len(d.Answers) > 100 {
+			return nil, platform.Invalid
 		}
 		for _, v := range d.Answers {
 			if v != nil && (*v < 0 || *v > 3) {
-				return nil, invalid
+				return nil, platform.Invalid
 			}
 		}
 	}
 	// BEGIN IMMEDIATE serializes starts, saves and grading before reading the clock.
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.DB.BeginTx(r.Context(), nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	now := a.now()
+	now := a.Now()
 	var t attempt
 	if r.Method == "POST" {
 		t, err = start(tx, id, u.ID, now)
@@ -198,12 +192,12 @@ func (a *app) attempt(r *http.Request, u user) (any, error) {
 	} else {
 		err = t.scan(tx.QueryRow(selectAttempt+"WHERE a.id=? AND a.user_id=?", id, u.ID))
 		if err != nil {
-			return nil, missing(err, problem{404, "Attempt not found"})
+			return nil, platform.Missing(err, platform.Error(404, "Attempt not found"))
 		}
 		if t.finished == nil {
 			if now < t.deadline && d.Submit != nil {
 				if len(d.Answers) != len(t.answers) {
-					return nil, problem{422, "Answer count mismatch"}
+					return nil, platform.Error(422, "Answer count mismatch")
 				}
 				t.answers = d.Answers
 				raw, _ := json.Marshal(t.answers)

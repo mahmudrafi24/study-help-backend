@@ -1,11 +1,14 @@
-package main
+package quiz
 
 import (
 	"database/sql"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/mahmudrafi24/study-help-backend/internal/platform"
 )
 
 type question struct {
@@ -14,6 +17,7 @@ type question struct {
 	Correct     *int     `json:"correct"`
 	Explanation string   `json:"explanation"`
 }
+
 type exam struct {
 	Subject   string     `json:"subject"`
 	Title     string     `json:"title"`
@@ -25,21 +29,21 @@ type exam struct {
 func (e *exam) validate() error {
 	e.Subject = strings.TrimSpace(e.Subject)
 	e.Title = strings.TrimSpace(e.Title)
-	if !valid(e.Subject, 100) || !valid(e.Title, 100) || e.Minutes < 1 || e.Minutes > 240 || e.Published == nil || len(e.Questions) < 1 || len(e.Questions) > 100 {
-		return invalid
+	if !platform.Valid(e.Subject, 100) || !platform.Valid(e.Title, 100) || e.Minutes < 1 || e.Minutes > 240 || e.Published == nil || len(e.Questions) < 1 || len(e.Questions) > 100 {
+		return platform.Invalid
 	}
 	for i := range e.Questions {
 		q := &e.Questions[i]
 		q.Prompt = strings.TrimSpace(q.Prompt)
 		q.Explanation = strings.TrimSpace(q.Explanation)
-		if !valid(q.Prompt, 2000) || !valid(q.Explanation, 2000) || q.Correct == nil || *q.Correct < 0 || *q.Correct > 3 || len(q.Choices) != 4 {
-			return invalid
+		if !platform.Valid(q.Prompt, 2000) || !platform.Valid(q.Explanation, 2000) || q.Correct == nil || *q.Correct < 0 || *q.Correct > 3 || len(q.Choices) != 4 {
+			return platform.Invalid
 		}
 		seen := map[string]bool{}
 		for j, s := range q.Choices {
 			s = strings.TrimSpace(s)
-			if !valid(s, 2000) || seen[s] {
-				return problem{422, "Provide four distinct, non-empty choices"}
+			if !platform.Valid(s, 2000) || seen[s] {
+				return platform.Error(422, "Provide four distinct, non-empty choices")
 			}
 			seen[s] = true
 			q.Choices[j] = s
@@ -48,16 +52,16 @@ func (e *exam) validate() error {
 	return nil
 }
 
-func (e exam) summary() object {
-	return object{"title": e.Title, "subject": e.Subject, "minutes": e.Minutes, "count": len(e.Questions)}
+func (e exam) summary() platform.Object {
+	return platform.Object{"title": e.Title, "subject": e.Subject, "minutes": e.Minutes, "count": len(e.Questions)}
 }
 
-func (a *app) exams(_ *http.Request, u user) (any, error) {
+func (a *Service) Exams(_ *http.Request, u platform.Principal) (any, error) {
 	query := "SELECT id,content,revision FROM exams ORDER BY id"
 	if u.Role == "admin" {
 		query += " DESC"
 	}
-	rows, err := a.db.Query(query)
+	rows, err := a.DB.Query(query)
 	if err != nil {
 		return nil, err
 	}
@@ -88,26 +92,26 @@ func (a *app) exams(_ *http.Request, u user) (any, error) {
 	return list, rows.Err()
 }
 
-func (a *app) writeExam(r *http.Request, _ user) (any, error) {
+func (a *Service) WriteExam(r *http.Request, _ platform.Principal) (any, error) {
 	var res sql.Result
 	var err error
 	if r.Method == "POST" {
 		var e exam
-		if decode(r, &e) != nil {
-			return nil, invalid
+		if platform.Decode(r, &e) != nil {
+			return nil, platform.Invalid
 		}
 		if err = e.validate(); err != nil {
 			return nil, err
 		}
 		raw, _ := json.Marshal(e)
-		res, err = a.db.Exec("INSERT INTO exams(content) VALUES(?)", string(raw))
+		res, err = a.DB.Exec("INSERT INTO exams(content) VALUES(?)", string(raw))
 		if err != nil {
 			return nil, err
 		}
 		id, err := res.LastInsertId()
-		return object{"id": id}, err
+		return platform.Object{"id": id}, err
 	}
-	id, err := positive(r.PathValue("id"))
+	id, err := platform.Positive(r.PathValue("id"))
 	if err != nil {
 		return nil, err
 	}
@@ -116,36 +120,36 @@ func (a *app) writeExam(r *http.Request, _ user) (any, error) {
 			exam
 			Revision int64
 		}
-		if decode(r, &d) != nil || d.Revision < 1 {
-			return nil, invalid
+		if platform.Decode(r, &d) != nil || d.Revision < 1 {
+			return nil, platform.Invalid
 		}
 		if err = d.validate(); err != nil {
 			return nil, err
 		}
 		raw, _ := json.Marshal(d.exam)
-		res, err = a.db.Exec("UPDATE exams SET content=?,revision=revision+1 WHERE id=? AND revision=?", string(raw), id, d.Revision)
+		res, err = a.DB.Exec("UPDATE exams SET content=?,revision=revision+1 WHERE id=? AND revision=?", string(raw), id, d.Revision)
 	} else {
-		rev, errRev := positive(r.URL.Query().Get("revision"))
+		rev, errRev := platform.Positive(r.URL.Query().Get("revision"))
 		if errRev != nil {
 			return nil, errRev
 		}
-		res, err = a.db.Exec("DELETE FROM exams WHERE id=? AND revision=?", id, rev)
+		res, err = a.DB.Exec("DELETE FROM exams WHERE id=? AND revision=?", id, rev)
 	}
 	if err != nil {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, problem{409, "Exam changed elsewhere. Reload before continuing."}
+		return nil, platform.Error(409, "Exam changed elsewhere. Reload before continuing.")
 	}
 	return nil, nil
 }
 
-func (a *app) seed() error {
+func (a *Service) Seed() error {
 	var list []exam
 	if err := json.Unmarshal(examples, &list); err != nil {
 		return err
 	}
-	tx, err := a.db.Begin()
+	tx, err := a.DB.Begin()
 	if err != nil {
 		return err
 	}
@@ -171,4 +175,12 @@ func (a *app) seed() error {
 		fmt.Printf("Added %d practice exams.\n", len(list))
 	}
 	return err
+}
+
+//go:embed examples.json
+var examples []byte
+
+type Service struct {
+	DB  *sql.DB
+	Now func() int64
 }

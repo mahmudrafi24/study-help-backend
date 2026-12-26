@@ -59,6 +59,7 @@ func TestWorkflow(t *testing.T) {
 	call("POST", "/register", "", strings.Replace(reg, "}", `,"role":"admin"}`, 1), 422)
 	student := call("POST", "/register", "", reg, 201).(obj)["token"].(string)
 	other := call("POST", "/register", "", strings.Replace(reg, "sam@", "other@", 1), 201).(obj)["token"].(string)
+	call("GET", "/attempts", admin, "", 403)
 	call("GET", "/admin/exams", student, "", 403)
 	call("GET", "/admin/students", "", "", 401)
 	call("GET", "/me", student, "", 403, a.origins["admin"])

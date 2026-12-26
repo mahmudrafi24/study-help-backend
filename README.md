@@ -6,9 +6,27 @@ One Go API serves the [student site](https://github.com/mahmudrafi24/study-help)
 
 Install **Go 1.26 or newer**, a C compiler such as GCC or Clang, and Git. The SQLite driver uses CGO and bundles SQLite. You don't need Python or a separate database server.
 
-From this repository, start just the API with `go run .`. It creates `study.db` in the working directory on first use. Check it with `curl http://localhost:8000/health`. The expected response is `{"status":"ok"}`.
+### Quick start with both websites
 
-To run the complete system, put all three repositories in the same parent directory. From a fresh directory, run the following commands. Skip clones you already have.
+If all three repositories are already side by side, run these commands from `study-help-backend/` (the folder containing `go.mod`). For a fresh install, follow [First-time setup](#first-time-setup) first.
+
+```bash
+go mod download
+go run ./cmd/api dev
+```
+
+Keep the terminal open. On subsequent runs, just run `go run ./cmd/api dev`. Press **Ctrl+C** to stop all three servers.
+
+| Service | Local URL |
+| --- | --- |
+| Student site | [localhost:5173](http://localhost:5173) |
+| Admin site | [localhost:5174](http://localhost:5174) |
+| API health check | [localhost:8000/health](http://localhost:8000/health) |
+| API guide | [localhost:8000/docs](http://localhost:8000/docs) |
+
+### First-time setup
+
+From a common parent directory, clone any missing repositories. The `dev` command looks for `../study-help/index.html` and `../study-help-admin/index.html` relative to the backend directory.
 
 ```bash
 git clone https://github.com/mahmudrafi24/study-help.git
@@ -16,20 +34,52 @@ git clone https://github.com/mahmudrafi24/study-help-admin.git
 git clone https://github.com/mahmudrafi24/study-help-backend.git
 cd study-help-backend
 go mod download
-go run . admin
-go run . seed
-go run . dev
 ```
 
-- **admin** prompts in a terminal for a name, email and hidden password of 12–128 characters. There is no default admin. Run this command once per administrator.
-- **seed** adds four exams with 16 questions only if the exam bank is empty. Skip it to write your own questions.
-- **dev** serves both sibling sites and the API. Use this instead of starting the API separately. Stop all three with Ctrl+C.
+The API creates `study.db` and applies the embedded SQLite schema automatically. If you already have an administrator and exams, skip the next two commands.
+
+```bash
+go run ./cmd/api admin
+go run ./cmd/api seed
+```
+
+- `admin` prompts for a name, email and hidden password of 12–128 characters. There is no default admin.
+- `seed` adds four practice exams only when the exam bank is empty. Skip it to write your own questions.
+
+Start the project with `go run ./cmd/api dev`, then try the exam workflow.
 
 1. Open [Admin](http://localhost:5174), sign in and open **Exam bank**. Create an exam or edit a sample. Select **Published to students** and save.
 2. Open [Student](http://localhost:5173), choose **Student**, and sign up with a different email. Start an exam, select an answer and refresh to check that it was saved.
 3. Submit the exam to see the score and explanations. Check the attempt in the admin dashboard.
 
 Use `localhost` consistently in the browser. If sign-in reports the wrong site, check the role, hostname and port. If you see an empty bank unexpectedly, check the working directory and `STUDY_DB`.
+
+### Run only the API
+
+From `study-help-backend/`, run the following commands. This mode works without either website repository. Stop any running `dev` server first because both modes use port 8000.
+
+```bash
+go mod download
+go run ./cmd/api
+```
+
+In a second terminal, check the API.
+
+```bash
+curl http://localhost:8000/health
+```
+
+Expect `{"status":"ok"}`. Press **Ctrl+C** in the server terminal to stop it.
+
+### Optional background worker
+
+In a separate terminal, open the same backend directory and run the worker alongside either server mode.
+
+```bash
+go run ./cmd/worker
+```
+
+The worker removes expired sessions at startup and every hour. Login also removes expired sessions, so the API works without the worker. If you set `STUDY_DB`, use the same absolute path in both terminals.
 
 ## Upgrading from Python
 
@@ -110,7 +160,7 @@ Set environment variables in the shell or service manager. Use the same database
 | STUDENT_ORIGIN | http://localhost:5173 | Exact student website origin |
 | ADMIN_ORIGIN | http://localhost:5174 | Exact admin website origin |
 
-Build with `go build -o studyhelp .` and run `./studyhelp serve`. The schema and examples are embedded. Deploy the static sites separately. Set each site's `apiURL` in `config.js` and the student site's `adminURL`. Use distinct origins without trailing slashes. Keep secrets and the database outside both sites.
+Build with `go build -o studyhelp ./cmd/api` and run `./studyhelp serve`. The schema and examples are embedded. Deploy the static sites separately. Set each site's `apiURL` in `config.js` and the student site's `adminURL`. Use distinct origins without trailing slashes. Keep secrets and the database outside both sites.
 
 Use HTTPS and rate limits for login and registration at a reverse proxy. The API limits JSON requests to 16 MiB. Browsers keep tokens in sessionStorage. The database stores token digests and salted scrypt password hashes. Restrict database file access and use SQLite online backups.
 
@@ -128,9 +178,12 @@ Tests use a temporary SQLite file and a controlled clock. They cover authenticat
 
 | File | Responsibility |
 | --- | --- |
-| main.go | Commands, configuration, HTTP routing and browser origins |
-| auth.go | Accounts, password hashing, sessions and student access |
-| exams.go | Validation, publishing, revisions and seeding |
-| attempts.go | Snapshots, saving, deadlines, scoring and history |
-| schema.sql | SQLite tables and indexes |
-| examples.json | Practice exams |
+| cmd/api | API, admin and seed commands, Chi router and browser headers |
+| cmd/worker | Optional hourly session cleanup |
+| internal/user | Accounts, password hashing, authentication and student access |
+| internal/quiz | Exams, practice data, attempts, scoring and history |
+| internal/platform | SQLite setup, environment helpers, JSON responses and role checks |
+| internal/course, internal/enrollment, internal/payment | Reserved packages without API endpoints |
+| migrations/001_initial.sql | Embedded SQLite schema applied on startup |
+
+Register routes in `cmd/api/routes.go`. Public endpoints sit outside the authenticated group. Account routes require a session. Student routes and the `/admin` subrouter also require the corresponding role.
