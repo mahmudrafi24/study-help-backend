@@ -1,0 +1,210 @@
+[
+  {
+    "subject": "Software Services Engineering",
+    "title": "XML fundamentals",
+    "minutes": 6,
+    "published": true,
+    "questions": [
+      {
+        "prompt": "Which XML fragment is well formed?",
+        "choices": [
+          "<a><b></a></b>",
+          "<a><b/></a>",
+          "<a id=1/>",
+          "<a></A>"
+        ],
+        "correct": 1,
+        "explanation": "The b element closes itself and a has matching tags. Attribute values must be quoted."
+      },
+      {
+        "prompt": "How do you write the text R&D inside an ordinary XML text node?",
+        "choices": [
+          "R&D",
+          "R&amp;D",
+          "R&ampD",
+          "R&amp;amp;D"
+        ],
+        "correct": 1,
+        "explanation": "An ampersand starts an entity reference. &amp; expands to one literal ampersand."
+      },
+      {
+        "prompt": "What does an XML namespace identify?",
+        "choices": [
+          "A database server",
+          "A stylesheet",
+          "A vocabulary for qualified names",
+          "An XML version"
+        ],
+        "correct": 2,
+        "explanation": "Namespace URIs distinguish names from different vocabularies even when their local names match."
+      },
+      {
+        "prompt": "Which XPath selects the id attribute on every book directly under the root library element?",
+        "choices": [
+          "/library/book/@id",
+          "/library/book/id",
+          "//id/book",
+          "/library/@book/id"
+        ],
+        "correct": 0,
+        "explanation": "The @ axis selects attributes. The preceding steps restrict the selection to library's book children."
+      }
+    ]
+  },
+  {
+    "subject": "Database Systems",
+    "title": "SQL and relational models",
+    "minutes": 8,
+    "published": true,
+    "questions": [
+      {
+        "prompt": "Which clause filters groups after aggregation?",
+        "choices": [
+          "WHERE",
+          "LIMIT",
+          "HAVING",
+          "ORDER BY"
+        ],
+        "correct": 2,
+        "explanation": "HAVING tests each group after aggregation. WHERE filters input rows."
+      },
+      {
+        "prompt": "Which join retains every left row even without a match?",
+        "choices": [
+          "INNER JOIN",
+          "LEFT JOIN",
+          "CROSS JOIN",
+          "RIGHT JOIN"
+        ],
+        "correct": 1,
+        "explanation": "LEFT JOIN supplies NULL for unmatched right-hand columns."
+      },
+      {
+        "prompt": "What does COUNT(price) count?",
+        "choices": [
+          "Distinct prices",
+          "All rows",
+          "Only positive prices",
+          "Rows with non-null prices"
+        ],
+        "correct": 3,
+        "explanation": "COUNT(expression) ignores NULL and counts repeated non-null values."
+      },
+      {
+        "prompt": "What does a primary key guarantee?",
+        "choices": [
+          "Unique, non-null row identity",
+          "Sorted query results",
+          "No duplicate names",
+          "Every column has a value"
+        ],
+        "correct": 0,
+        "explanation": "A primary key uniquely identifies each row and none of its columns can be NULL."
+      }
+    ]
+  },
+  {
+    "subject": "Software Services Engineering",
+    "title": "REST and HTTP",
+    "minutes": 5,
+    "published": true,
+    "questions": [
+      {
+        "prompt": "Which method normally retrieves a resource without changing it?",
+        "choices": [
+          "PATCH",
+          "GET",
+          "DELETE",
+          "PUT"
+        ],
+        "correct": 1,
+        "explanation": "GET is a safe method for retrieving a representation."
+      },
+      {
+        "prompt": "Which status means a resource was created?",
+        "choices": [
+          "204",
+          "301",
+          "201",
+          "409"
+        ],
+        "correct": 2,
+        "explanation": "201 Created indicates successful creation of one or more resources."
+      },
+      {
+        "prompt": "What is an idempotent operation?",
+        "choices": [
+          "Repeating it has the same intended effect as doing it once",
+          "It can only run once",
+          "It always returns 200",
+          "It must use JSON"
+        ],
+        "correct": 0,
+        "explanation": "Idempotence concerns the intended effect on server state. Response codes can differ."
+      },
+      {
+        "prompt": "Which header indicates the media type of the request body?",
+        "choices": [
+          "Accept",
+          "Host",
+          "Location",
+          "Content-Type"
+        ],
+        "correct": 3,
+        "explanation": "Content-Type describes the submitted representation. Accept lists preferred response types."
+      }
+    ]
+  },
+  {
+    "subject": "Software Engineering",
+    "title": "Testing and quality",
+    "minutes": 7,
+    "published": true,
+    "questions": [
+      {
+        "prompt": "Which test checks interactions between modules?",
+        "choices": [
+          "Unit test",
+          "Integration test",
+          "Smoke test only",
+          "Style check"
+        ],
+        "correct": 1,
+        "explanation": "Integration tests exercise boundaries and contracts between components."
+      },
+      {
+        "prompt": "For an inclusive valid range 1 to 10, which set tests both boundaries and their immediate outside values?",
+        "choices": [
+          "2, 5, 9",
+          "0, 5, 11",
+          "0, 1, 10, 11",
+          "1, 2, 9, 10"
+        ],
+        "correct": 2,
+        "explanation": "Both valid endpoints and the first invalid values on each side reveal off-by-one errors."
+      },
+      {
+        "prompt": "What is a regression test used for?",
+        "choices": [
+          "Detecting broken existing behavior after changes",
+          "Compressing source files",
+          "Estimating release dates",
+          "Encrypting test data"
+        ],
+        "correct": 0,
+        "explanation": "Regression tests rerun known scenarios to catch unintended behavior changes."
+      },
+      {
+        "prompt": "Which metric counts executed decision outcomes?",
+        "choices": [
+          "Line count",
+          "Statement coverage",
+          "Function count",
+          "Branch coverage"
+        ],
+        "correct": 3,
+        "explanation": "Branch coverage records which alternatives of decisions were exercised."
+      }
+    ]
+  }
+]
