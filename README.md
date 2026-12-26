@@ -15,7 +15,7 @@ go mod download
 go run ./cmd/api dev
 ```
 
-Keep the terminal open. On subsequent runs, just run `go run ./cmd/api dev`. Press **Ctrl+C** to stop all three servers.
+For new signups, first [configure email or local test codes](#student-email-verification). Keep the terminal open. On subsequent runs, just run `go run ./cmd/api dev`. Press **Ctrl+C** to stop all three servers.
 
 | Service | Local URL |
 | --- | --- |
@@ -23,6 +23,32 @@ Keep the terminal open. On subsequent runs, just run `go run ./cmd/api dev`. Pre
 | Admin site | [localhost:5174](http://localhost:5174) |
 | API health check | [localhost:8000/health](http://localhost:8000/health) |
 | API guide | [localhost:8000/docs](http://localhost:8000/docs) |
+
+### Student email verification
+
+New students need a six-digit email code before they can log in. Existing accounts and administrator creation are unchanged. Configure email **before starting the API**. In Bash, replace the example values with your provider's authenticated STARTTLS settings.
+
+```bash
+unset STUDY_OTP_CONSOLE
+export SMTP_HOST=smtp.example.com
+export SMTP_PORT=587
+export SMTP_USER=sender@example.com
+export SMTP_FROM=sender@example.com
+read -rsp 'SMTP password: ' SMTP_PASSWORD
+echo
+export SMTP_PASSWORD
+go run ./cmd/api dev
+```
+
+The server uses SMTP PLAIN authentication after STARTTLS. Use your provider's SMTP credential or app password. Keep it on the backend. The API reads environment variables from the shell and does not load a .env file automatically. Missing SMTP settings disable new signups.
+
+For local testing only, this command prints codes to the API terminal instead of sending email. Never enable console delivery on a shared or production server.
+
+```bash
+STUDY_OTP_CONSOLE=1 go run ./cmd/api dev
+```
+
+In the student site, select **Sign up**, submit your details, and enter the code in the same browser tab. It expires after ten minutes or five incorrect guesses. To replace it, submit the signup form again after one minute. Verification opens the login page. Enter your password to start a session.
 
 ### First-time setup
 
@@ -32,6 +58,9 @@ From a common parent directory, clone any missing repositories. The `dev` comman
 git clone https://github.com/mahmudrafi24/study-help.git
 git clone https://github.com/mahmudrafi24/study-help-admin.git
 git clone https://github.com/mahmudrafi24/study-help-backend.git
+# Build the two Next.js sites with Node.js 22+.
+(cd study-help && npm ci && npm run build)
+(cd study-help-admin && npm ci && npm run build)
 cd study-help-backend
 go mod download
 ```
@@ -49,7 +78,7 @@ go run ./cmd/api seed
 Start the project with `go run ./cmd/api dev`, then try the exam workflow.
 
 1. Open [Admin](http://localhost:5174), sign in and open **Exam bank**. Create an exam or edit a sample. Select **Published to students** and save.
-2. Open [Student](http://localhost:5173), choose **Student**, and sign up with a different email. Start an exam, select an answer and refresh to check that it was saved.
+2. Open [Student](http://localhost:5173), choose **Student**, and sign up with a different email. Verify the code and sign in. Start an exam, select an answer and refresh to check that it was saved.
 3. Submit the exam to see the score and explanations. Check the attempt in the admin dashboard.
 
 Use `localhost` consistently in the browser. If sign-in reports the wrong site, check the role, hostname and port. If you see an empty bank unexpectedly, check the working directory and `STUDY_DB`.
@@ -87,13 +116,14 @@ Stop the old API and back up the database before switching. Use the same `STUDY_
 
 ## API reference
 
-Send JSON bodies with `Content-Type: application/json`. Registration and login return `{"token":"…"}`. Send `Authorization: Bearer <token>` on protected requests. Sessions last 24 hours. Successful mutations without a response object return JSON `null`.
+Send JSON bodies with `Content-Type: application/json`. Only login returns `{"token":"…"}`. Send `Authorization: Bearer <token>` on protected requests. Sessions last 24 hours. Successful mutations without a response object return JSON `null`.
 
 | Access | Method and path | Request or result |
 | --- | --- | --- |
 | Public | GET /health | Database connectivity |
 | Public | GET /exams | Published summaries with id, subject, title, minutes and count |
-| Student site | POST /register | name, email, password → student token (201) |
+| Student site | POST /register | name, email, password → challenge (202) |
+| Student site | POST /register/verify | challenge, code (six-digit string) → verified (201) |
 | Either site | POST /login | email, password → token for the matching site |
 | Signed in | GET /me | id, name, email, role |
 | Signed in | PUT /password | current, password → revokes all sessions |
@@ -110,13 +140,13 @@ Send JSON bodies with `Content-Type: application/json`. Registration and login r
 | Admin | PUT /admin/students/{id}?active=false | Suspends and revokes sessions. Use true to restore access |
 | Admin | GET /admin/attempts | All attempts with student names and emails |
 
-For example, try a seeded exam from Bash with curl and jq. Use a fresh local test email and replace 1 with a published exam ID from the catalog.
+For example, try a seeded exam from Bash with curl and jq. Use a verified test account and replace 1 with a published exam ID from the catalog.
 
 ```bash
 api=http://localhost:8000
 curl -fsS "$api/exams"
-token=$(curl -fsS "$api/register" -H 'Content-Type: application/json' \
-  -d '{"name":"Demo","email":"demo@example.org","password":"local-demo-only-123"}' | jq -er .token)
+token=$(curl -fsS "$api/login" -H 'Content-Type: application/json' \
+  -d '{"email":"demo@example.org","password":"local-demo-only-123"}' | jq -er .token)
 auth="Authorization: Bearer $token"
 attempt=$(curl -fsS -X POST "$api/exams/1/start" -H "$auth")
 id=$(jq -r .id <<< "$attempt")
@@ -164,7 +194,7 @@ Build with `go build -o studyhelp ./cmd/api` and run `./studyhelp serve`. The sc
 
 Use HTTPS and rate limits for login and registration at a reverse proxy. The API limits JSON requests to 16 MiB. Browsers keep tokens in sessionStorage. The database stores token digests and salted scrypt password hashes. Restrict database file access and use SQLite online backups.
 
-This setup targets one API host and a small study group. History and bank queries return all matching records. There is no email verification or password recovery. Establish recovery, privacy and retention procedures before using real student data.
+This setup targets one API host and a small study group. History and bank queries return all matching records. There is no password recovery. Establish recovery, privacy and retention procedures before using real student data.
 
 ## Development
 
@@ -184,6 +214,6 @@ Tests use a temporary SQLite file and a controlled clock. They cover authenticat
 | internal/quiz | Exams, practice data, attempts, scoring and history |
 | internal/platform | SQLite setup, environment helpers, JSON responses and role checks |
 | internal/course, internal/enrollment, internal/payment | Reserved packages without API endpoints |
-| migrations/001_initial.sql | Embedded SQLite schema applied on startup |
+| migrations/*.sql | Embedded SQLite schema applied on startup |
 
 Register routes in `cmd/api/routes.go`. Public endpoints sit outside the authenticated group. Account routes require a session. Student routes and the `/admin` subrouter also require the corresponding role.

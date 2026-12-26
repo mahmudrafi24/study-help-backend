@@ -17,6 +17,8 @@ func TestWorkflow(t *testing.T) {
 	defer a.db.Close()
 	now := int64(1700000000)
 	a.now = func() int64 { return now }
+	var code string
+	a.sendCode = func(email, otp string) error { code = otp; return nil }
 	h := a.routes()
 	call := func(method, path, token, body string, status int, origin ...string) any {
 		t.Helper()
@@ -57,8 +59,23 @@ func TestWorkflow(t *testing.T) {
 	admin := call("POST", "/login", "", login, 200, a.origins["admin"]).(obj)["token"].(string)
 	reg := `{"name":"Sam","email":"sam@example.org","password":"for-testing-only"}`
 	call("POST", "/register", "", strings.Replace(reg, "}", `,"role":"admin"}`, 1), 422)
-	student := call("POST", "/register", "", reg, 201).(obj)["token"].(string)
-	other := call("POST", "/register", "", strings.Replace(reg, "sam@", "other@", 1), 201).(obj)["token"].(string)
+	signup := func(email string) string {
+		body := strings.Replace(reg, "sam@", email+"@", 1)
+		creds := strings.Replace(body, `"name":"Sam",`, "", 1)
+		result := call("POST", "/register", "", body, 202).(obj)
+		if result["token"] != nil || len(code) != 6 {
+			t.Fatal("unexpected signup response")
+		}
+		call("POST", "/login", "", creds, 401)
+		call("POST", "/register", "", body, 429)
+		verify := `{"challenge":"` + result["challenge"].(string) + `","code":"` + code + `"}`
+		call("POST", "/register/verify", "", strings.Replace(verify, code, "xxxxxx", 1), 422)
+		call("POST", "/register/verify", "", verify, 201)
+		call("POST", "/register/verify", "", verify, 422)
+		return call("POST", "/login", "", creds, 200).(obj)["token"].(string)
+	}
+	student := signup("sam")
+	other := signup("other")
 	call("GET", "/attempts", admin, "", 403)
 	call("GET", "/admin/exams", student, "", 403)
 	call("GET", "/admin/students", "", "", 401)
@@ -121,4 +138,41 @@ func TestWorkflow(t *testing.T) {
 	call("GET", "/me", other, "", 401)
 	now += 86400
 	call("GET", "/me", admin, "", 401)
+}
+
+func TestSignupLimits(t *testing.T) {
+	a, err := openApp(filepath.Join(t.TempDir(), "signup.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.db.Close()
+	now := int64(10000)
+	a.now = func() int64 { return now }
+	var code string
+	a.sendCode = func(_, otp string) error { code = otp; return nil }
+	h := a.routes()
+	post := func(path, body string, status int) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		if w.Code != status {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+		var result struct{ Challenge string }
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Challenge
+	}
+	const body = `{"name":"Test","email":"test@example.org","password":"testing-only-123"}`
+	verify := func(key, otp string) { post("/register/verify", `{"challenge":"`+key+`","code":"`+otp+`"}`, 422) }
+	key := post("/register", body, 202)
+	for range 5 {
+		verify(key, "xxxxxx")
+	}
+	verify(key, code)
+	now += 60
+	key = post("/register", body, 202)
+	now += 600
+	verify(key, code)
 }

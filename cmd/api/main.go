@@ -19,9 +19,10 @@ import (
 )
 
 type app struct {
-	db      *sql.DB
-	origins map[string]string
-	now     func() int64
+	db       *sql.DB
+	origins  map[string]string
+	now      func() int64
+	sendCode func(string, string) error
 }
 
 func openApp(path string) (*app, error) {
@@ -36,10 +37,12 @@ func openApp(path string) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &app{db, origins, func() int64 { return time.Now().Unix() }}, nil
+	return &app{db, origins, func() int64 { return time.Now().Unix() }, platform.SendCode}, nil
 }
 
-func (a *app) users() *user.Service   { return &user.Service{DB: a.db, Origins: a.origins, Now: a.now} }
+func (a *app) users() *user.Service {
+	return &user.Service{DB: a.db, Origins: a.origins, Now: a.now, SendCode: a.sendCode}
+}
 func (a *app) quizzes() *quiz.Service { return &quiz.Service{DB: a.db, Now: a.now} }
 func (a *app) run(command string) error {
 	switch command {

@@ -96,7 +96,7 @@ func (a *Service) session(id int64, encoded string) (any, error) {
 	if err := DeleteExpiredSessions(context.Background(), a.DB, a.Now()); err != nil {
 		return nil, err
 	}
-	res, err := a.DB.Exec(`INSERT INTO sessions SELECT ?,id,? FROM users WHERE id=? AND active=1 AND (password=? OR ?='')`, digest(token), a.Now()+86400, id, encoded, encoded)
+	res, err := a.DB.Exec(`INSERT INTO sessions SELECT ?,id,? FROM users WHERE id=? AND active=1 AND password=?`, digest(token), a.Now()+86400, id, encoded)
 	if err != nil {
 		return nil, err
 	}
@@ -104,24 +104,6 @@ func (a *Service) session(id int64, encoded string) (any, error) {
 		return nil, unauthorized
 	}
 	return platform.Object{"token": token}, nil
-}
-
-func (a *Service) Register(r *http.Request, _ platform.Principal) (any, error) {
-	if err := a.origin(r, "student"); err != nil {
-		return nil, err
-	}
-	var d struct {
-		Name string
-		credentials
-	}
-	if platform.Decode(r, &d) != nil {
-		return nil, platform.Invalid
-	}
-	id, err := a.create(d.Name, d.credentials, "student")
-	if err != nil {
-		return nil, err
-	}
-	return a.session(id, "")
 }
 
 func (a *Service) Login(r *http.Request, _ platform.Principal) (any, error) {
@@ -222,9 +204,10 @@ func (a *Service) Access(r *http.Request, _ platform.Principal) (any, error) {
 }
 
 type Service struct {
-	DB      *sql.DB
-	Origins map[string]string
-	Now     func() int64
+	DB       *sql.DB
+	Origins  map[string]string
+	Now      func() int64
+	SendCode func(string, string) error
 }
 
 func (a *Service) CreateAdmin(name, email, password string) error {

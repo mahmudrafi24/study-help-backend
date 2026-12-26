@@ -21,7 +21,7 @@ func OpenDB(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
-	if _, err = db.Exec(migrations.Initial); err != nil {
+	if _, err = db.Exec(migrations.Initial + "\n" + migrations.Signup); err != nil {
 		db.Close()
 		return nil, err
 	}

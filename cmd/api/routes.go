@@ -19,7 +19,8 @@ func (a *app) routes() http.Handler {
 	get(r, "/health", platform.JSON(200, func(r *http.Request, _ platform.Principal) (any, error) {
 		return platform.Object{"status": "ok"}, a.db.PingContext(r.Context())
 	}))
-	r.Post("/register", platform.JSON(201, users.Register))
+	r.Post("/register", platform.JSON(202, users.Register))
+	r.Post("/register/verify", platform.JSON(201, users.Verify))
 	r.Post("/login", platform.JSON(200, users.Login))
 	r.Post("/logout", platform.JSON(200, users.Logout))
 	get(r, "/exams", platform.JSON(200, quizzes.Exams))
