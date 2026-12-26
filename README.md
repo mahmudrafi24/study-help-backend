@@ -1,54 +1,136 @@
-# StudyHelp API
+# StudyHelp backend
 
-This is the source of truth for [student practice](https://github.com/mahmudrafi24/study-help) and [exam administration](https://github.com/mahmudrafi24/study-help-admin). Both sites are independent static apps. Only this Python service accesses SQLite, checks access, enforces deadlines and grades answers.
+One Go API serves the [student site](https://github.com/mahmudrafi24/study-help) and [admin site](https://github.com/mahmudrafi24/study-help-admin). It stores accounts, sessions, exams and attempts in SQLite. The server controls deadlines, checks permissions and grades answers. Neither website needs database credentials.
 
-## Local setup
+## Run locally
 
-Use Python 3.12 and Git. Clone the three repositories as siblings. Run these commands in Bash from an empty parent directory.
+Install **Go 1.26 or newer**, a C compiler such as GCC or Clang, and Git. The SQLite driver uses CGO and bundles SQLite. You don't need Python or a separate database server.
+
+From this repository, start just the API with `go run .`. It creates `study.db` in the working directory on first use. Check it with `curl http://localhost:8000/health`. The expected response is `{"status":"ok"}`.
+
+To run the complete system, put all three repositories in the same parent directory. From a fresh directory, run the following commands. Skip clones you already have.
 
 ```bash
 git clone https://github.com/mahmudrafi24/study-help.git
 git clone https://github.com/mahmudrafi24/study-help-admin.git
 git clone https://github.com/mahmudrafi24/study-help-backend.git
 cd study-help-backend
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python app.py admin
-.venv/bin/python app.py seed
-.venv/bin/python dev.py
+go mod download
+go run . admin
+go run . seed
+go run . dev
 ```
 
-Choose the administrator name, email and a unique password of at least 12 characters at the prompt. No default administrator exists. Skip the seed command to start with an empty question bank. It adds four original practice exams with 16 questions to an empty bank.
+- **admin** prompts in a terminal for a name, email and hidden password of 12–128 characters. There is no default admin. Run this command once per administrator.
+- **seed** adds four exams with 16 questions only if the exam bank is empty. Skip it to write your own questions.
+- **dev** serves both sibling sites and the API. Use this instead of starting the API separately. Stop all three with Ctrl+C.
 
-- [Student website](http://localhost:5173) — select Student, then Sign up with a different email.
-- [Admin website](http://localhost:5174) — sign in, open Exam bank, create or edit an exam, check Published to students and save.
-- [API documentation](http://localhost:8000/docs) — inspect the request and response schemas.
+1. Open [Admin](http://localhost:5174), sign in and open **Exam bank**. Create an exam or edit a sample. Select **Published to students** and save.
+2. Open [Student](http://localhost:5173), choose **Student**, and sign up with a different email. Start an exam, select an answer and refresh to check that it was saved.
+3. Submit the exam to see the score and explanations. Check the attempt in the admin dashboard.
 
-Use localhost in the browser so that the origins match. Stop all three local processes with Ctrl+C. To run the API independently, use `.venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8000`. Run commands from this directory so the default study.db location stays consistent.
+Use `localhost` consistently in the browser. If sign-in reports the wrong site, check the role, hostname and port. If you see an empty bank unexpectedly, check the working directory and `STUDY_DB`.
 
-## Data and access
+## Upgrading from Python
 
-Each exam has a subject, title, time limit and up to 100 single-answer questions with four distinct choices and an explanation. The catalog is public. Students must sign in to start. Questions and correct answers are snapshotted when an attempt starts. Students see the answer key only after submission or expiry. Each choice saves to the API. At the deadline the last saved answers determine the score. Expired attempts are finalized on the next access. Only one attempt per student and exam can be open at a time. Use one tab per attempt to avoid overwriting answers.
+Stop the old API and back up the database before switching. Use the same `STUDY_DB` path. The Go service uses the original tables, scrypt password format, session digests and JSON snapshots. Existing users can sign in without resetting passwords. You don't need to create another admin or seed again. The frontend settings and routes stay the same. The former FastAPI Swagger page is replaced by this guide at [GET /docs](http://localhost:8000/docs).
 
-Unpublishing or deleting an exam prevents new starts. It keeps existing attempts available for completion and review. Edits use a revision check. The admin site lists scores, student emails and account status. Suspending a student revokes sessions. Registration creates only students. Use the command line to create administrators. Password changes require the current password and invalidate all sessions. There is no email verification or email password reset.
+## API reference
 
-## Independent deployment
+Send JSON bodies with `Content-Type: application/json`. Registration and login return `{"token":"…"}`. Send `Authorization: Bearer <token>` on protected requests. Sessions last 24 hours. Successful mutations without a response object return JSON `null`.
 
-| Setting | Default | Purpose |
+| Access | Method and path | Request or result |
 | --- | --- | --- |
-| STUDENT_ORIGIN | http://localhost:5173 | Student website origin without trailing slash |
-| ADMIN_ORIGIN | http://localhost:5174 | Separate admin website origin without trailing slash |
-| STUDY_DB | study.db | Writable SQLite path on persistent disk |
+| Public | GET /health | Database connectivity |
+| Public | GET /exams | Published summaries with id, subject, title, minutes and count |
+| Student site | POST /register | name, email, password → student token (201) |
+| Either site | POST /login | email, password → token for the matching site |
+| Signed in | GET /me | id, name, email, role |
+| Signed in | PUT /password | current, password → revokes all sessions |
+| Either site | POST /logout | Revokes the supplied token |
+| Student | POST /exams/{id}/start | Starts or resumes an attempt |
+| Student | GET /attempts | Own history, newest first |
+| Student | GET /attempts/{id} | Saved answers, questions and timing |
+| Student | PUT /attempts/{id} | Full answers array and submit flag → updated attempt |
+| Admin | GET /admin/exams | Full bank including drafts, keys, IDs and revisions |
+| Admin | POST /admin/exams | Exam body → id (201) |
+| Admin | PUT /admin/exams/{id} | Full exam body plus current revision |
+| Admin | DELETE /admin/exams/{id}?revision=1 | Deletes only the matching revision |
+| Admin | GET /admin/students | Student IDs, names, emails and active status |
+| Admin | PUT /admin/students/{id}?active=false | Suspends and revokes sessions. Use true to restore access |
+| Admin | GET /admin/attempts | All attempts with student names and emails |
 
-Set these environment variables on the API host, including when running admin and seed commands. Deploy each frontend independently with its own config.js pointing to the API. Set adminURL on the student site. No secret belongs in either frontend. Browser sessions use a 24-hour opaque bearer token in sessionStorage. The API stores only a token digest and salted scrypt password hashes.
-
-Use a persistent server for the API, with HTTPS, request size limits and rate limits on registration and sign-in at the reverse proxy. Keep the database outside the static websites and use SQLite online backups. The included dev server is for local testing only. Avoid real student data until account recovery, access and retention policies are in place. This version targets a small study group. It loads the full history and exam bank. Add pagination and migrate to a shared database before running multiple API hosts.
-
-## Test
+For example, try a seeded exam from Bash with curl and jq. Use a fresh local test email and replace 1 with a published exam ID from the catalog.
 
 ```bash
-.venv/bin/python -m pip install httpx==0.28.1
-.venv/bin/python test_api.py
+api=http://localhost:8000
+curl -fsS "$api/exams"
+token=$(curl -fsS "$api/register" -H 'Content-Type: application/json' \
+  -d '{"name":"Demo","email":"demo@example.org","password":"local-demo-only-123"}' | jq -er .token)
+auth="Authorization: Bearer $token"
+attempt=$(curl -fsS -X POST "$api/exams/1/start" -H "$auth")
+id=$(jq -r .id <<< "$attempt")
+body=$(jq -c '{answers: (.answers | .[0] = 0), submit: false}' <<< "$attempt")
+curl -fsS -X PUT "$api/attempts/$id" -H "$auth" -H 'Content-Type: application/json' -d "$body"
 ```
 
-The test uses a temporary database and exercises roles, drafts, conflict handling, scoring, timeouts, preserved history and session revocation.
+### Publishing and grading
+
+An exam has a subject and title of 1–100 characters each, a duration of 1–240 minutes and 1–100 questions. Each prompt, choice and explanation must contain 1–2,000 characters. Provide four distinct choices. The first choice is index 0.
+
+```json
+{
+  "subject": "Math",
+  "title": "Addition",
+  "minutes": 5,
+  "published": true,
+  "questions": [
+    {"prompt": "What is 2 + 3?", "choices": ["3", "4", "5", "6"],
+     "correct": 2, "explanation": "Adding three to two gives five."}
+  ]
+}
+```
+
+For this exam, save with `{"answers":[2],"submit":false}` or finish with `{"answers":[2],"submit":true}`. Use `null` for unanswered questions. Each save replaces the entire array, so use one tab per attempt.
+
+- Starting snapshots the exam. Subsequent edits, unpublishing or deletion leave existing attempts intact. Only one attempt per student and exam can be open.
+- Attempt details include `serverTime`, `started` and `deadline` as Unix seconds. While open, `finished` and `correct` are null and questions omit keys and explanations.
+- At or after the deadline, the next access grades the last saved answers. Late changes are ignored. Finished attempts expose explanations and the number correct out of `count`. Starting again creates a fresh attempt if the exam is still published.
+
+API errors include a `detail` message. **401** means sign in again, **403** means check role or site, **404** means unavailable or inaccessible, **409** means duplicate email or stale revision, and **422** means invalid input. Reload the exam bank before retrying a conflicting edit.
+
+## Configuration and deployment
+
+Set environment variables in the shell or service manager. Use the same database path for all commands.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| STUDY_DB | study.db | Writable SQLite file on persistent storage |
+| STUDY_ADDR | 127.0.0.1:8000 | API listen address |
+| STUDENT_ORIGIN | http://localhost:5173 | Exact student website origin |
+| ADMIN_ORIGIN | http://localhost:5174 | Exact admin website origin |
+
+Build with `go build -o studyhelp .` and run `./studyhelp serve`. The schema and examples are embedded. Deploy the static sites separately. Set each site's `apiURL` in `config.js` and the student site's `adminURL`. Use distinct origins without trailing slashes. Keep secrets and the database outside both sites.
+
+Use HTTPS and rate limits for login and registration at a reverse proxy. The API limits JSON requests to 16 MiB. Browsers keep tokens in sessionStorage. The database stores token digests and salted scrypt password hashes. Restrict database file access and use SQLite online backups.
+
+This setup targets one API host and a small study group. History and bank queries return all matching records. There is no email verification or password recovery. Establish recovery, privacy and retention procedures before using real student data.
+
+## Development
+
+```bash
+go test ./...
+go test -race ./...
+go vet ./...
+```
+
+Tests use a temporary SQLite file and a controlled clock. They cover authentication, concurrent starts, exam revisions, answer privacy, scoring, expiry and session revocation.
+
+| File | Responsibility |
+| --- | --- |
+| main.go | Commands, configuration, HTTP routing and browser origins |
+| auth.go | Accounts, password hashing, sessions and student access |
+| exams.go | Validation, publishing, revisions and seeding |
+| attempts.go | Snapshots, saving, deadlines, scoring and history |
+| schema.sql | SQLite tables and indexes |
+| examples.json | Practice exams |

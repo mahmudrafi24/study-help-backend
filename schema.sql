@@ -1,0 +1,20 @@
+PRAGMA journal_mode = WAL;
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL, role TEXT NOT NULL, active INTEGER DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY, user_id INTEGER REFERENCES users, expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS exams (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS attempts (
+    id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users, exam_id INTEGER NOT NULL,
+    content TEXT NOT NULL, started INTEGER NOT NULL, deadline INTEGER NOT NULL,
+    answers TEXT NOT NULL, finished INTEGER, correct INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open ON attempts(user_id,exam_id)
+    WHERE finished IS NULL;
+CREATE INDEX IF NOT EXISTS personal_history ON attempts(user_id,id);

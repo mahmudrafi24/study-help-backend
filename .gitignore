@@ -3,3 +3,6 @@ __pycache__/
 *.db*
 *.sqlite*
 .env*
+
+/studyhelp
+/study-help-backend
